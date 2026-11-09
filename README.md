@@ -57,6 +57,19 @@ Run with an audio file:
 ./start.sh /path/to/song.mp3
 ```
 
+Play several files — they queue up and advance automatically:
+
+```bash
+./start.sh song1.mp3 song2.mp3 song3.mp3
+./start.sh --playlist ~/music/set.txt        # one path per line, # comments
+./start.sh song1.mp3 song2.mp3 --shuffle --repeat all
+```
+
+A playlist file resolves relative entries against its own directory, so
+`set.txt` can sit next to the music and just list `song1.mp3`. The skull's
+lyrics are reloaded per track. `--repeat` accepts `none` (stop), `all` (wrap
+around) or `single` (loop the current track); `n` / `u` skip forward and back.
+
 Run with a YouTube video (downloads audio; the header shows the video title):
 
 ```bash
@@ -113,6 +126,8 @@ doing nothing.
 --save-config PATH            Save current config and exit
 --youtube URL                 YouTube URL to download and play (requires yt-dlp)
 --playlist PATH               Text file, one audio path per line
+--shuffle                     Shuffle the playlist order
+--repeat {none,all,single}    What to do at the end of the playlist
 --source {file,mic,system}    Input source
 --fps INT                     Frames per second
 --sensitivity FLOAT           Visual intensity multiplier

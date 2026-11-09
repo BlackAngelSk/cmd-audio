@@ -66,6 +66,7 @@ from cmd_audio.mission import (
     should_shift_scene,
 )
 from cmd_audio.control import LiveControlState
+from cmd_audio.playlist import load_playlist_file, resolve_tracks
 from cmd_audio import lyrics as lyric_source
 from cmd_audio import skull as lyric_skull
 from cmd_audio.logging_config import setup_logging, get_logger
@@ -141,20 +142,6 @@ def apply_scene_pack(args: argparse.Namespace, pack: Dict[str, Any]) -> Dict[str
             if isinstance(v, (float, int)):
                 weights[key] = clamp(float(v), 0.4, 1.8)
     return weights
-
-
-def load_playlist_file(path: str) -> List[str]:
-    tracks: List[str] = []
-    with open(path, "r", encoding="utf-8") as f:
-        for raw in f:
-            line = raw.strip()
-            if not line or line.startswith("#"):
-                continue
-            if os.path.exists(line):
-                tracks.append(line)
-    if not tracks:
-        raise ValueError("Playlist has no valid audio paths")
-    return tracks
 
 
 def load_plugin_module(path: str) -> Any:
@@ -284,6 +271,11 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--source", choices=["file", "mic", "system"], default="file")
     p.add_argument("--youtube", default="", help="YouTube URL to download and play")
     p.add_argument("--playlist", default="", help="Optional text playlist (one path per line)")
+    p.add_argument("--shuffle", action="store_true", help="Shuffle the playlist order")
+    p.add_argument(
+        "--repeat", choices=["none", "all", "single"], default="none",
+        help="At the end of a playlist: stop, wrap around, or repeat the track",
+    )
     p.add_argument("--capture-seconds", type=int, default=30, help="Seconds to capture for mic/system")
     p.add_argument("--fps", type=int, default=30, help="Frames per second")
     p.add_argument("--play", dest="play", action="store_true", help="Play audio during render")
@@ -611,23 +603,34 @@ def main() -> int:
     playlist_tracks: List[str] = []
     playlist_index = -1
 
-    if args.source == "file":
+    if args.source == "file" and not is_youtube_url(audio_path):
         if args.playlist:
             try:
-                playlist_tracks = load_playlist_file(args.playlist)
-            except (OSError, ValueError) as exc:
+                playlist_tracks = load_playlist_file(args.playlist).tracks
+            except OSError as exc:
                 logger.error("Playlist error: %s", exc)
                 close_live_ui()
                 return 1
-        elif audio_path:
-            playlist_tracks = [audio_path]
+            if not playlist_tracks:
+                logger.error("Playlist has no playable entries: %s", args.playlist)
+                close_live_ui()
+                return 1
+        else:
+            # Several paths on the command line become a playlist; a single
+            # unquoted path with spaces stays one track.
+            playlist_tracks = resolve_tracks(args.audio)
+
+        if args.shuffle and len(playlist_tracks) > 1:
+            random.shuffle(playlist_tracks)
+            logger.info("Playlist shuffled (%d tracks)", len(playlist_tracks))
 
         if playlist_tracks:
-            if audio_path and audio_path in playlist_tracks:
-                playlist_index = playlist_tracks.index(audio_path)
-            else:
-                playlist_index = 0
-                audio_path = playlist_tracks[0]
+            playlist_index = 0
+            audio_path = playlist_tracks[0]
+            if len(playlist_tracks) > 1:
+                logger.info(
+                    "Playlist: %d tracks, repeat=%s", len(playlist_tracks), args.repeat
+                )
 
     # Re-compute initial_music_file based on resolved audio_path
     if audio_path and audio_path != "(demo mode)":
@@ -1052,7 +1055,8 @@ def main() -> int:
             net_state = "UPLINK STABLE"
             shell_lines = generate_shell_feed(0.0, False, terminal_mode)
         else:
-            logs.append(f" {visual_t:06.2f}s Track     SWITCH   -> {track_name}")
+            pos = f"{playlist_index + 1}/{len(playlist_tracks)} " if playlist_tracks else ""
+            logs.append(f" {visual_t:06.2f}s Track     SWITCH   {pos}-> {track_name}")
 
         if live_state is not None:
             live_state.set_music_file(track_name)
@@ -1071,8 +1075,18 @@ def main() -> int:
         if not playlist_tracks:
             return False
         next_idx = playlist_index + step
-        if next_idx < 0 or next_idx >= len(playlist_tracks):
-            return False
+        if next_idx >= len(playlist_tracks):
+            if step > 0 and args.repeat == "all":
+                next_idx = 0
+            elif step > 0 and args.repeat == "single":
+                next_idx = playlist_index
+            else:
+                return False
+        elif next_idx < 0:
+            if args.repeat == "all":
+                next_idx = len(playlist_tracks) - 1
+            else:
+                return False
         playlist_index = next_idx
         next_track = playlist_tracks[playlist_index]
         try:

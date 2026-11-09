@@ -6,7 +6,7 @@ import json
 import os
 import random
 from dataclasses import dataclass, field
-from typing import List, Optional
+from typing import List, Optional, Sequence
 from cmd_audio.logging_config import get_logger
 
 logger = get_logger(__name__)
@@ -22,15 +22,26 @@ class Playlist:
     _shuffle_order: List[int] = field(default_factory=list)
 
     def load(self, path: str) -> None:
-        """Load tracks from a text file (one per line)."""
+        """Load tracks from a text file (one per line).
+
+        Relative entries resolve against the playlist file's own directory, so
+        a playlist can sit next to the music it lists. Blank lines and lines
+        starting with ``#`` are comments.
+        """
         self.tracks.clear()
+        base = os.path.dirname(os.path.abspath(path))
         with open(path, "r", encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
                 if not line or line.startswith("#"):
                     continue
-                if os.path.exists(line):
-                    self.tracks.append(line)
+                entry = os.path.expanduser(line)
+                if not os.path.isabs(entry):
+                    entry = os.path.join(base, entry)
+                if os.path.exists(entry):
+                    self.tracks.append(entry)
+                else:
+                    logger.warning("Playlist entry not found, skipping: %s", line)
         self.index = -1
 
     def current_track(self) -> Optional[str]:
@@ -110,3 +121,27 @@ def load_playlist_file(path: str) -> Playlist:
     pl = Playlist()
     pl.load(path)
     return pl
+
+
+def resolve_tracks(audio_args: Sequence[str], playlist_file: str = "") -> List[str]:
+    """Work out what to play from the command line.
+
+    * ``--playlist FILE`` wins: its entries are used in order.
+    * Several positional paths that all exist become a playlist.
+    * Otherwise the tokens are joined back together, which is what makes
+      ``cmd-audio my song.mp3`` work without quoting.
+
+    Returns an empty list when nothing playable was given.
+    """
+    args = [a for a in audio_args if a]
+
+    if playlist_file:
+        return load_playlist_file(playlist_file).tracks
+
+    if not args:
+        return []
+
+    if len(args) > 1 and all(os.path.exists(a) for a in args):
+        return list(args)
+
+    return [" ".join(args).strip()]
