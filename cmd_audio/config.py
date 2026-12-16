@@ -303,6 +303,12 @@ STARFIELD_SECTORS = [
     "LYRA-2B", "PERSEUS-8D", "AQUILA-6E", "DRACO-1H",
 ]
 
+# Pandemonium, the bar in Hell. The three glasses are poured identical and
+# shuffled, so they all carry the same fill -- the strength is hidden until
+# you drink. The mood words are the intoxication meter's readout.
+PANDEMONIUM_FILLS = ("▁", "▂", "▄", "█")
+PANDEMONIUM_MOODS = ("SOBER", "TIPSY", "DRUNK", "WRECKED")
+
 # Digital glitch
 GLITCH_CORRUPTION_TYPES = [
     "BIT_ROT", "FRAME_DROP", "BUFFER_CORRUPT", "SIGNAL_LOSS",
@@ -558,11 +564,12 @@ THEMES: Dict[str, Tuple[str, str, str]] = {
     "magma": ("\033[91m", "\033[38;5;208m", "\033[2;31m"),
     "storm": ("\033[94m", "\033[36m", "\033[2;34m"),
     "twilight": ("\033[35m", "\033[34m", "\033[2;35m"),
-    # Deep-space palette: pale starlight, violet nebula, slate void. The dark
-    # stop is deliberately a visible indigo rather than near-black -- a
-    # brickwalled master sits at 70-100% level for most of a track, so a theme
-    # whose dark colour disappears reads as one flat slab.
-    "spatial": ("\033[38;5;159m", "\033[38;5;141m", "\033[38;5;60m"),
+    # Drunken Goddess Reflux: the bar Pandemonium. Neon magenta sign, hot
+    # magenta body, deep violet behind the bottles -- taken from the capsule
+    # art. The dark stop stays a visible violet on purpose: a brickwalled
+    # master sits at 70-100% level for most of a track, so a theme whose dark
+    # colour disappears reads as one flat slab.
+    "reflux": ("\033[38;5;205m", "\033[38;5;162m", "\033[38;5;54m"),
 }
 
 THEME_STYLES: Dict[str, Dict[str, str]] = {
@@ -646,13 +653,16 @@ THEME_STYLES: Dict[str, Dict[str, str]] = {
         "bar_off": "◇",
         "spark": "★✦✧✦★",
     },
-    "spatial": {
-        "bright": "\033[38;5;159m",
-        "dim": "\033[38;5;141m",
-        "dark": "\033[38;5;60m",
+    "reflux": {
+        "bright": "\033[38;5;205m",
+        "dim": "\033[38;5;162m",
+        "dark": "\033[38;5;54m",
         "bar_on": "▮",
         "bar_off": "▯",
-        "spark": "✦✧⋆·★⋆✧",
+        "spark": "◉○·◉○·◉",
+        # Puke green for the reflux vapour. No other theme carries an accent,
+        # so modules fall back to `dim` and stay palette-wrapped.
+        "accent": "\033[38;5;155m",
     },
 }
 
@@ -708,21 +718,21 @@ PRESETS: Dict[str, Dict[str, Any]] = {
         "theme": "amber",
         "scene_sync": "bpm",
     },
-    "spatial": {
-        # Tuned against a loud, brickwalled master: its normalised level floor
-        # sits near 0.70, so sensitivity goes *below* 1.0 to keep the top of the
-        # range in reserve for beats instead of pinning every frame at 100%.
-        # scene_sync is hybrid because beat detection on a wall-of-sound mix
-        # drifts (this track measures 98.9 BPM against a real ~126), and hybrid
-        # still shifts on flux when the BPM grid is wrong.
+    "reflux": {
+        # Tuned against the game's own theme song, a loud brickwalled master:
+        # its normalised level floor sits near 0.70, so sensitivity goes *below*
+        # 1.0 to keep the top of the range in reserve for beats instead of
+        # pinning every frame at 100%. scene_sync is hybrid because beat
+        # detection on a wall of sound drifts (98.9 BPM measured against a real
+        # ~126), and hybrid still shifts on flux when the BPM grid is wrong.
         "sensitivity": 0.85,
         "speed_min": 0.22,
         "speed_max": 3.2,
         "terminal_switch_min": 3.5,
         "terminal_switch_max": 9.0,
-        "theme": "spatial",
+        "theme": "reflux",
         "scene_sync": "hybrid",
-        "modules": "starfield,radar-sweep,nodes,crypto",
+        "modules": "pandemonium,particle-storm,nodes,crypto",
     },
 }
 
@@ -769,7 +779,7 @@ SCENE_PACKS: Dict[str, Dict[str, Any]] = {
             "admin": 1.0,
         },
     },
-    "spatial": {
+    "reflux": {
         "scene_sync": "hybrid",
         "quality_mode": "auto",
         "ui_style": "full",
@@ -788,7 +798,8 @@ SCENE_PACKS: Dict[str, Dict[str, Any]] = {
             "dns": 0.9,
             "db-dump": 0.7,
             "memory": 0.8,
-            "starfield": 1.15,
+            "pandemonium": 1.15,
+            "starfield": 0.8,
         },
     },
 }

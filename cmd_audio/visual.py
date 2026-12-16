@@ -1872,7 +1872,7 @@ def render_memory_analysis(
 # Starfield / orbital view
 # ---------------------------------------------------------------------------
 
-def _starfield_emit(cells: List[Tuple[str, str]]) -> str:
+def _emit_cells(cells: List[Tuple[str, str]]) -> str:
     """Join (colour, char) cells, emitting one escape per colour run."""
     out: List[str] = []
     run_color = ""
@@ -2003,7 +2003,7 @@ def render_starfield(
         hud = f"{mode:<5} {sector:<11} ALT {alt:3d}km  VEL {vel:4.1f}k/s"
         rows.append(f"{dim}{fit_text(hud, width)}{_cfg.RESET}")
     for y in range(sky_h):
-        rows.append(_starfield_emit(sky[y]))
+        rows.append(_emit_cells(sky[y]))
 
     if planet_h:
         # The limb is a smooth arc, so the horizon height is carried by the
@@ -2032,7 +2032,130 @@ def render_starfield(
                     # the sky still shows through and the rim stays the edge.
                     planet[py][x] = (dark, "░" if py == planet_h - 1 else "▒")
         for row in planet:
-            rows.append(_starfield_emit(row))
+            rows.append(_emit_cells(row))
+
+    return rows[:height]
+
+
+# ---------------------------------------------------------------------------
+# Pandemonium, the bar in Hell
+# ---------------------------------------------------------------------------
+
+def render_pandemonium(
+    level: float,
+    beat: bool,
+    width: int,
+    height: int,
+    state: Optional[VisualState] = None,
+    module_level: Optional[float] = None,
+) -> List[str]:
+    """Render the bar Pandemonium: three shuffled shot glasses on the counter,
+    a skull coin overhead and the intoxication meter across the top.
+
+    The glasses are poured identical on purpose -- that is the game. You can
+    see the bottles, not which glass holds what, so the three cells always
+    carry the same fill and only the glass you are about to drink is lit.
+    """
+    activity = clamp(module_level if module_level is not None else level, 0.0, 1.0)
+    if width < 12 or height < 2:
+        return [fit_text("", width) for _ in range(max(0, height))]
+
+    hud_h = 1 if height >= 5 else 0
+    bar_h = 1 if height >= 6 else 0
+    room_h = max(1, height - hud_h - bar_h)
+
+    now = time.perf_counter()
+    bright = _cfg.GREEN_BRIGHT
+    dim = _cfg.GREEN_DIM
+    dark = _cfg.GREEN_DARK
+    accent = _cfg.CURRENT_STYLE.get("accent") or dim
+    reset = _cfg.RESET
+
+    room: List[List[Tuple[str, str]]] = [[(dark, " ")] * width for _ in range(room_h)]
+
+    def put(x: int, y: int, color: str, ch: str) -> None:
+        if 0 <= x < width and 0 <= y < room_h:
+            room[y][x] = (color, ch)
+
+    glass_w, gap = 5, 4
+    run_w = (glass_w * 3) + (gap * 2)
+    start = max(0, (width - run_w) // 2)
+
+    # The pick moves along the row every few seconds; a drunk sway drags it
+    # out of line with the other two.
+    picked = int(now / 3.2) % 3
+    sway = int(round(math.sin(now * (1.2 + (activity * 2.6))) * (0.4 + (activity * 1.8))))
+    fills = _cfg.PANDEMONIUM_FILLS
+    fill = fills[min(len(fills) - 1, int(activity * len(fills)))]
+
+    # Back-bar shelf: bottle silhouettes over a faint rail, background only.
+    if room_h >= 6:
+        for sx in range(2, width - 1, 6):
+            put(sx, 0, dark, "▯" if (sx // 6) % 2 else "▮")
+        for sx in range(1, width - 1):
+            put(sx, 1, dark, "─" if sx % 3 else "·")
+        coin_row = 2
+    else:
+        coin_row = 0
+
+    if room_h >= 3:
+        glass_top = room_h - 3
+        for i in range(3):
+            gx = start + (i * (glass_w + gap)) + (sway if i == picked else 0)
+            color = bright if i == picked else dim
+            # A V glass: flared rim, converging walls, flat foot. The liquid
+            # surface in the middle rises as the low end comes in.
+            for dx, ch in enumerate("╲▁▁▁╱"):
+                put(gx + dx, glass_top, color, ch)
+            for dx, ch in enumerate(f" ╲{fill}╱ "):
+                put(gx + dx, glass_top + 1, color, ch)
+            for dx, ch in enumerate("  ▁  "):
+                put(gx + dx, glass_top + 2, color, ch)
+    else:
+        glass_top = 1
+        for i in range(3):
+            gx = start + (i * (glass_w + gap)) + 2
+            put(gx, 0, bright if i == picked else dim, "▄")
+
+    # Skull coin: the currency, flipping on the beat.
+    coin_x = start + glass_w + gap + (glass_w // 2) + int(round(math.sin(now * 1.3) * 3))
+    coin_y = min(coin_row + (1 if math.sin(now * 2.1) > 0 else 0), glass_top - 1)
+    for dx, ch in enumerate(f"({'◎' if beat else '●'})"):
+        put(coin_x - 1 + dx, coin_y, bright, ch)
+
+    # Reflux: a plume of puke green climbing off each glass on the low end.
+    if beat or activity > 0.72:
+        for i in range(3):
+            gx = start + (i * (glass_w + gap)) + (glass_w // 2) + (sway if i == picked else 0)
+            for k in range(max(0, glass_top - coin_row - 1)):
+                py = glass_top - 1 - k
+                if py <= coin_row:
+                    break
+                px = gx + int(round(math.sin((now * 2.0) + (k * 0.8) + i) * 1.3))
+                put(px, py, accent, "░" if k < 3 else "·")
+
+    rows: List[str] = []
+    if hud_h:
+        meter_w = max(5, min(16, width // 4))
+        filled = int(round(activity * meter_w))
+        meter = ("▮" * filled) + ("▯" * (meter_w - filled))
+        mood = "PUKE!" if activity > 0.95 else _cfg.PANDEMONIUM_MOODS[min(3, int(activity * 4))]
+        coins = int(now * 3.7) % 1000
+        if width >= 76:
+            femme_fill = int(round(min(1.0, (activity * 13.0) / 14.0) * meter_w))
+            femme = ("▮" * femme_fill) + ("▯" * (meter_w - femme_fill))
+            hud = (f"YOU {meter} {min(14, int(activity * 15)):02d}/14  "
+                   f"FEMME {femme} {min(14, 1 + int(activity * 13)):02d}/14  {mood:<7} ◉{coins:03d}")
+        else:
+            hud = f"INTOX {meter} {min(14, int(activity * 15)):02d}/14  {mood:<7} ◉{coins:03d}"
+        rows.append(f"{dim}{fit_text(hud, width)}{reset}")
+
+    for y in range(room_h):
+        rows.append(_emit_cells(room[y]))
+
+    if bar_h:
+        # The counter the glasses stand on: dark, so the neon stays on the glass.
+        rows.append(f"{dark}{fit_text('▀' * width, width)}{reset}")
 
     return rows[:height]
 
@@ -2086,6 +2209,7 @@ ALL_VISUAL_MODULES = [
     "docker-k8s", "iot-botnet", "packet-craft", "stego-detect",
     "crack-map", "aurora", "bios-poste", "morse-code",
     "whois-scan", "cert-scrape", "digital-glitch", "starfield",
+    "pandemonium",
 ]
 
 # Default set of 4 modules to show at any time
@@ -2181,6 +2305,8 @@ def render_visual_module(
         return render_digital_glitch(level, beat, width, height, state=state, module_level=ml)
     elif module_name == "starfield":
         return render_starfield(level, beat, width, height, state=state, module_level=ml)
+    elif module_name == "pandemonium":
+        return render_pandemonium(level, beat, width, height, state=state, module_level=ml)
     else:
         return render_network_nodes(level, beat, width, height, state=state, module_level=ml)
 

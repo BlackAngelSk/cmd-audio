@@ -137,7 +137,7 @@ def apply_scene_pack(args: argparse.Namespace, pack: Dict[str, Any]) -> Dict[str
         "nodes": 1.0, "files": 1.0, "firewall": 1.0, "ports": 1.0, "crypto": 1.0,
         "admin": 1.0, "processes": 1.0, "traffic": 1.0, "syslog": 1.0,
         "filesystem": 1.0, "ssh-brute": 1.0, "dns": 1.0, "db-dump": 1.0,
-        "memory": 1.0, "starfield": 1.0,
+        "memory": 1.0, "starfield": 1.0, "pandemonium": 1.0,
     }
     raw_weights = pack.get("module_weights") if isinstance(pack.get("module_weights"), dict) else {}
     weights = dict(defaults)
@@ -442,7 +442,7 @@ def main() -> int:
     active_scene_pack_name = args.scene_pack.strip()
     all_scene_packs = dict(SCENE_PACKS)
     all_scene_packs.update(custom_scene_packs)
-    scene_pack_weights = {"nodes": 1.0, "files": 1.0, "firewall": 1.0, "ports": 1.0, "crypto": 1.0, "admin": 1.0, "processes": 1.0, "traffic": 1.0, "syslog": 1.0, "filesystem": 1.0, "ssh-brute": 1.0, "dns": 1.0, "db-dump": 1.0, "memory": 1.0, "starfield": 1.0}
+    scene_pack_weights = {"nodes": 1.0, "files": 1.0, "firewall": 1.0, "ports": 1.0, "crypto": 1.0, "admin": 1.0, "processes": 1.0, "traffic": 1.0, "syslog": 1.0, "filesystem": 1.0, "ssh-brute": 1.0, "dns": 1.0, "db-dump": 1.0, "memory": 1.0, "starfield": 1.0, "pandemonium": 1.0}
 
     if active_scene_pack_name:
         chosen_pack = all_scene_packs.get(active_scene_pack_name)
@@ -1475,6 +1475,9 @@ def main() -> int:
                 # Sparkle and warp: highs and flux move far more than `level`
                 # does on a loud master, so they carry most of the weight.
                 "starfield": clamp(((0.15 * level) + (0.50 * highs) + (0.20 * bass) + (0.45 * flux)) * scene_pack_weights["starfield"], 0.0, 1.0),
+                # Intoxication climbs on the low end -- the glasses glug when
+                # the bass hits, not when the hats do.
+                "pandemonium": clamp(((0.20 * level) + (0.60 * bass) + (0.15 * highs)) * scene_pack_weights["pandemonium"], 0.0, 1.0),
             }
 
             transient = abs(level - prev_level)
