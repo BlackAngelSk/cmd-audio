@@ -133,7 +133,12 @@ def apply_scene_pack(args: argparse.Namespace, pack: Dict[str, Any]) -> Dict[str
     if isinstance(pack.get("ui_style"), str) and pack["ui_style"] in ("full", "minimal"):
         args.ui_style = str(pack["ui_style"])
 
-    defaults = {"nodes": 1.0, "files": 1.0, "firewall": 1.0, "ports": 1.0, "crypto": 1.0, "admin": 1.0}
+    defaults = {
+        "nodes": 1.0, "files": 1.0, "firewall": 1.0, "ports": 1.0, "crypto": 1.0,
+        "admin": 1.0, "processes": 1.0, "traffic": 1.0, "syslog": 1.0,
+        "filesystem": 1.0, "ssh-brute": 1.0, "dns": 1.0, "db-dump": 1.0,
+        "memory": 1.0, "starfield": 1.0,
+    }
     raw_weights = pack.get("module_weights") if isinstance(pack.get("module_weights"), dict) else {}
     weights = dict(defaults)
     if isinstance(raw_weights, dict):
@@ -182,6 +187,7 @@ def merge_args_with_config(argv: List[str], config_data: Dict[str, Any]) -> List
         "video_hook": "--video-hook", "plugin": "--plugin", "replay_file": "--replay-file",
         "preset": "--preset", "scene_sync": "--scene-sync", "quality_mode": "--quality-mode",
         "ui_style": "--ui-style", "scene_pack": "--scene-pack", "scene_pack_file": "--scene-pack-file",
+        "modules": "--modules",
         "playlist": "--playlist", "alert_tones": "--alert-tones",
         "mission_timeline": "--mission-timeline", "defender_ai": "--defender-ai",
         "audio_fx": "--audio-fx", "setup_ui": "--setup-ui",
@@ -302,6 +308,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--replay-file", default="", help="Replay frames from a previous recording file")
     p.add_argument("--preset", choices=list(PRESETS.keys()), default="", help="Apply a visual preset")
     p.add_argument("--scene-sync", choices=["adaptive", "bpm", "hybrid"], default="adaptive")
+    p.add_argument("--modules", default="", help="Pin the array modules, comma separated (e.g. starfield,nodes,crypto); stops the auto-cycle")
     p.add_argument("--quality-mode", choices=["off", "auto"], default="auto")
     p.add_argument("--ui-style", choices=["full", "minimal"], default="full")
     p.add_argument("--scene-pack", default="", help="Named scene pack")
@@ -371,6 +378,14 @@ def parse_args() -> argparse.Namespace:
     args = p.parse_args(argv)
     if args.preset:
         apply_preset(args, args.preset)
+    if args.modules:
+        wanted = [m.strip() for m in args.modules.split(",") if m.strip()]
+        valid = [m for m in wanted if m in ALL_VISUAL_MODULES]
+        if not valid:
+            logger.warning("Unknown --modules list %r; keeping the default cycle", args.modules)
+            args.modules = ""
+        else:
+            args.modules = ",".join(valid)
     if normalize_theme(args.theme) is None:
         args.theme = "matrix"
     if args.theme_mode not in THEME_MODES:
@@ -427,7 +442,7 @@ def main() -> int:
     active_scene_pack_name = args.scene_pack.strip()
     all_scene_packs = dict(SCENE_PACKS)
     all_scene_packs.update(custom_scene_packs)
-    scene_pack_weights = {"nodes": 1.0, "files": 1.0, "firewall": 1.0, "ports": 1.0, "crypto": 1.0, "admin": 1.0, "processes": 1.0, "traffic": 1.0, "syslog": 1.0, "filesystem": 1.0, "ssh-brute": 1.0, "dns": 1.0, "db-dump": 1.0, "memory": 1.0}
+    scene_pack_weights = {"nodes": 1.0, "files": 1.0, "firewall": 1.0, "ports": 1.0, "crypto": 1.0, "admin": 1.0, "processes": 1.0, "traffic": 1.0, "syslog": 1.0, "filesystem": 1.0, "ssh-brute": 1.0, "dns": 1.0, "db-dump": 1.0, "memory": 1.0, "starfield": 1.0}
 
     if active_scene_pack_name:
         chosen_pack = all_scene_packs.get(active_scene_pack_name)
@@ -443,6 +458,7 @@ def main() -> int:
             "sensitivity": args.sensitivity, "speed_min": args.speed_min, "speed_max": args.speed_max,
             "terminal_switch_min": args.terminal_switch_min, "terminal_switch_max": args.terminal_switch_max,
             "theme": args.theme, "preset": args.preset, "scene_sync": args.scene_sync,
+            "modules": args.modules,
             "quality_mode": args.quality_mode, "ui_style": args.ui_style,
             "scene_pack": active_scene_pack_name, "scene_pack_file": args.scene_pack_file,
             "unicode_bars": args.unicode_bars, "alert_tones": args.alert_tones,
@@ -968,9 +984,14 @@ def main() -> int:
     last_bass_switch_at = 0.0  # visual_t timestamp of last bass-triggered switch
     BASS_COOLDOWN = 0.8  # seconds between theme switches
 
-    # Visual module cycling state
+    # Visual module cycling state. `--modules` (and the spatial preset) pins the
+    # four panels instead of cycling them; `w` unpins and resumes the cycle.
     visual_module_cycle_idx = 0
-    active_visual_modules = get_visual_modules_for_cycle(visual_module_cycle_idx)
+    pinned_modules = [m for m in args.modules.split(",") if m] if args.modules else []
+    if pinned_modules:
+        active_visual_modules = (pinned_modules * 4)[:4]
+    else:
+        active_visual_modules = get_visual_modules_for_cycle(visual_module_cycle_idx)
     next_visual_module_switch_at = random.uniform(3.0, 8.0)
     visual_module_switch_interval = 5.0  # seconds between auto-switches
 
@@ -1332,7 +1353,11 @@ def main() -> int:
                 if live_state is not None:
                     live_state.set_target_lock(target_lock)
             if key == "w":
-                # Manual visual module cycling
+                # Manual visual module cycling. A pinned set (--modules) is
+                # released here so the cycle can take over again.
+                if pinned_modules:
+                    pinned_modules = []
+                    logs.append(f"!{visual_t:06.2f}s Visual    UNPIN      module cycle resumed")
                 visual_module_cycle_idx += 1
                 active_visual_modules = get_visual_modules_for_cycle(visual_module_cycle_idx)
                 logs.append(f"!{visual_t:06.2f}s Visual    CYCLE      modules: {', '.join(active_visual_modules)}")
@@ -1447,6 +1472,9 @@ def main() -> int:
                 "dns": clamp(((0.30 * level) + (0.70 * highs) + (0.30 * mids)) * scene_pack_weights["dns"], 0.0, 1.0),
                 "db-dump": clamp(((0.45 * level) + (0.55 * mids) + (0.25 * highs)) * scene_pack_weights["db-dump"], 0.0, 1.0),
                 "memory": clamp(((0.35 * level) + (0.90 * highs) + (0.20 * bass)) * scene_pack_weights["memory"], 0.0, 1.0),
+                # Sparkle and warp: highs and flux move far more than `level`
+                # does on a loud master, so they carry most of the weight.
+                "starfield": clamp(((0.15 * level) + (0.50 * highs) + (0.20 * bass) + (0.45 * flux)) * scene_pack_weights["starfield"], 0.0, 1.0),
             }
 
             transient = abs(level - prev_level)
@@ -1527,7 +1555,7 @@ def main() -> int:
                 next_scene_shift_at = visual_t + random.uniform(1.0, 3.5)
 
             # Auto-switch visual modules based on audio level/beat/time
-            if visual_t >= next_visual_module_switch_at and not lock_scene:
+            if visual_t >= next_visual_module_switch_at and not lock_scene and not pinned_modules:
                 visual_module_cycle_idx += 1
                 active_visual_modules = get_visual_modules_for_cycle(visual_module_cycle_idx)
                 next_visual_module_switch_at = visual_t + random.uniform(3.0, 8.0)
@@ -1624,9 +1652,17 @@ def main() -> int:
             right_w = max(24, width // 4)
             center_w = max(24, width - left_w - right_w - 2)
 
+            # Each array section is a header row plus the module body, and the
+            # separator between sections is extra, so the body is one row
+            # shorter than the section. Rendering the full section height here
+            # would push the module's last rows past what compose_center_panel
+            # keeps.
+            section_h = max(2, (body_h - 2) // 4)
+            panel_h = max(1, section_h - 1)
+
             nodes, firewall, ports_arr, crypto = render_paneled_visuals(
                 level, pulse > 0, bands, history, shell_lines,
-                center_w - 2, max(2, (body_h - 2) // 4), quality_scale, module_levels, visual_state,
+                center_w - 2, panel_h, quality_scale, module_levels, visual_state,
                 active_modules=active_visual_modules,
             )
             center_lines = compose_center_panel(center_w - 2, body_h - 2, nodes, firewall, ports_arr, crypto, module_names=active_visual_modules)

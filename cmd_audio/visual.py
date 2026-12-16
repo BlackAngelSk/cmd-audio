@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import random
 import string
+import time
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
@@ -60,6 +61,9 @@ class VisualState:
     whois_data: List[str] = field(default_factory=list)
     cert_data: List[str] = field(default_factory=list)
     digital_glitch_buf: List[str] = field(default_factory=list)
+    # Starfield / orbital view: x, y, depth, glyph index, twinkle phase
+    starfield_stars: List[List[float]] = field(default_factory=list)
+    starfield_t: float = 0.0
 
 
 # ---------------------------------------------------------------------------
@@ -1865,6 +1869,175 @@ def render_memory_analysis(
 
 
 # ---------------------------------------------------------------------------
+# Starfield / orbital view
+# ---------------------------------------------------------------------------
+
+def _starfield_emit(cells: List[Tuple[str, str]]) -> str:
+    """Join (colour, char) cells, emitting one escape per colour run."""
+    out: List[str] = []
+    run_color = ""
+    run: List[str] = []
+    for color, ch in cells:
+        if color != run_color:
+            if run:
+                out.append(run_color + "".join(run))
+            run_color = color
+            run = [ch]
+        else:
+            run.append(ch)
+    if run:
+        out.append(run_color + "".join(run))
+    out.append(_cfg.RESET)
+    return "".join(out)
+
+
+def _starfield_seed(width: int, sky_h: int, count: int) -> List[List[float]]:
+    """Build a deterministic star field, so a stateless call still looks like a sky."""
+    rng = random.Random((width << 9) ^ (sky_h << 3) ^ 0x5F3759DF)
+    stars: List[List[float]] = []
+    for _ in range(count):
+        depth = 0.15 + ((rng.random() ** 1.7) * 0.85)
+        stars.append([
+            rng.random() * width,
+            rng.random() * max(1, sky_h),
+            depth,
+            float(rng.randrange(len(_cfg.STARFIELD_GLYPHS))),
+            rng.random() * math.tau,
+        ])
+    return stars
+
+
+def render_starfield(
+    level: float,
+    beat: bool,
+    width: int,
+    height: int,
+    state: Optional[VisualState] = None,
+    module_level: Optional[float] = None,
+) -> List[str]:
+    """Render a deep-space view: parallax stars, warp streaks on the beat, an
+    orbiting body and a planet limb under the sky.
+
+    The hacknet array hands each module a short, wide panel, so the layout is
+    one HUD row on top, the planet limb on the bottom two rows, and the stars
+    in between. Depth drives everything: near stars are brighter, drift faster
+    and stretch into the long warp trails.
+    """
+    activity = clamp(module_level if module_level is not None else level, 0.0, 1.0)
+    if width < 8 or height < 2:
+        return [fit_text("", width) for _ in range(max(0, height))]
+
+    hud_h = 1 if height >= 5 else 0
+    planet_h = 2 if height >= 7 else (1 if height >= 5 else 0)
+    sky_h = max(1, height - hud_h - planet_h)
+
+    now = time.perf_counter()
+    stars = state.starfield_stars if state is not None else None
+    wanted = max(10, int(width * sky_h / 5))
+    # Re-seed when the panel grew taller as well as when it is empty: stars
+    # seeded for a short sky would leave a dead band at the bottom otherwise.
+    if not stars or len(stars) < wanted * 0.8:
+        stars = _starfield_seed(width, sky_h, wanted)
+        if state is not None:
+            state.starfield_stars = stars
+
+    # Wall-clock drift, so the sky moves at the same speed whatever the frame
+    # rate is. A star that leaves the right edge wraps back round to the left.
+    dt = 0.0
+    if state is not None:
+        dt = now - state.starfield_t
+        if dt < 0.0 or dt > 1.5:
+            dt = 0.0
+        state.starfield_t = now
+
+    bright = _cfg.GREEN_BRIGHT
+    dim = _cfg.GREEN_DIM
+    dark = _cfg.GREEN_DARK
+    glyphs = _cfg.STARFIELD_GLYPHS
+    streaks = _cfg.STARFIELD_STREAKS
+
+    sky: List[List[Tuple[str, str]]] = [[(dark, " ")] * width for _ in range(sky_h)]
+    warp = beat and activity > 0.12
+
+    for star in stars:
+        depth = star[2]
+        star[0] += depth * (0.9 + (activity * 3.4)) * dt
+        if star[0] >= width:
+            star[0] -= width
+        elif star[0] < 0.0:
+            star[0] += width
+        x = int(star[0])
+        y = int(star[1]) % sky_h
+        if not (0 <= x < width):
+            continue
+        twinkle = (math.sin(star[4] + (now * (0.7 + (depth * 2.2)))) + 1.0) * 0.5
+        if depth > 0.72:
+            color = bright if twinkle > 0.35 else dim
+        elif depth > 0.42:
+            color = dim if twinkle > 0.45 else dark
+        else:
+            color = dark if twinkle > 0.30 else dim
+        if warp and depth > 0.72:
+            length = max(1, int(depth * (1.5 + (activity * 6.0))))
+            trail = streaks[2] if length > 4 else (streaks[1] if length > 2 else streaks[0])
+            for dx in range(1, length + 1):
+                sx = x - dx
+                if 0 <= sx < width:
+                    sky[y][sx] = (bright if dx < 2 else dim, trail)
+        sky[y][x] = (color, glyphs[int(star[3]) % len(glyphs)])
+
+    # Orbiting body: a satellite crossing the sky, always fully lit.
+    if width >= 24 and sky_h >= 3:
+        orbit_x = int((now * 4.0) % (width + 16)) - 8
+        orbit_y = int((sky_h * 0.35) + (math.sin(now * 0.55) * sky_h * 0.28))
+        orbit_y = max(0, min(sky_h - 1, orbit_y))
+        if 0 <= orbit_x < width:
+            sky[orbit_y][orbit_x] = (bright, "◍")
+
+    rows: List[str] = []
+    if hud_h:
+        sector = _cfg.STARFIELD_SECTORS[int(now / 9.0) % len(_cfg.STARFIELD_SECTORS)]
+        mode = "WARP" if warp else ("DRIFT" if activity < 0.35 else "ORBIT")
+        alt = 380 + int(activity * 120)
+        vel = 7.4 + (activity * 3.1)
+        hud = f"{mode:<5} {sector:<11} ALT {alt:3d}km  VEL {vel:4.1f}k/s"
+        rows.append(f"{dim}{fit_text(hud, width)}{_cfg.RESET}")
+    for y in range(sky_h):
+        rows.append(_starfield_emit(sky[y]))
+
+    if planet_h:
+        # The limb is a smooth arc, so the horizon height is carried by the
+        # block glyph inside each cell rather than by whole rows: a column
+        # whose horizon sits half a row up draws a half block. The topmost
+        # filled cell of every column is the lit atmosphere rim.
+        amp = max(0.8, planet_h - 0.6)
+        cx = (width - 1) / 2.0
+        ramp = " ▁▂▃▄▅▆▇█"
+        planet: List[List[Tuple[str, str]]] = [[(dark, " ")] * width for _ in range(planet_h)]
+        for x in range(width):
+            tt = (x - cx) / max(1.0, cx)
+            horizon = min(float(planet_h), 0.55 + (amp * (1.0 - (tt * tt))))
+            rim_done = False
+            for py in range(planet_h):
+                frac = clamp(horizon - (planet_h - 1 - py), 0.0, 1.0)
+                if frac <= 0.0:
+                    continue
+                if not rim_done:
+                    # The horizon itself: the lit atmosphere arc, drawn at the
+                    # exact sub-cell height the curve asks for.
+                    planet[py][x] = (bright, ramp[max(1, min(8, int(round(frac * 8))))])
+                    rim_done = True
+                else:
+                    # Planet body: a dark dithered mass, not a solid slab, so
+                    # the sky still shows through and the rim stays the edge.
+                    planet[py][x] = (dark, "░" if py == planet_h - 1 else "▒")
+        for row in planet:
+            rows.append(_starfield_emit(row))
+
+    return rows[:height]
+
+
+# ---------------------------------------------------------------------------
 # Shell feed
 # ---------------------------------------------------------------------------
 
@@ -1912,7 +2085,7 @@ ALL_VISUAL_MODULES = [
     "particle-storm", "payload", "sql-injection", "vpn-tunnel",
     "docker-k8s", "iot-botnet", "packet-craft", "stego-detect",
     "crack-map", "aurora", "bios-poste", "morse-code",
-    "whois-scan", "cert-scrape", "digital-glitch",
+    "whois-scan", "cert-scrape", "digital-glitch", "starfield",
 ]
 
 # Default set of 4 modules to show at any time
@@ -2006,6 +2179,8 @@ def render_visual_module(
         return render_cert_scrape(level, beat, width, height, state=state, module_level=ml)
     elif module_name == "digital-glitch":
         return render_digital_glitch(level, beat, width, height, state=state, module_level=ml)
+    elif module_name == "starfield":
+        return render_starfield(level, beat, width, height, state=state, module_level=ml)
     else:
         return render_network_nodes(level, beat, width, height, state=state, module_level=ml)
 
@@ -2069,7 +2244,7 @@ def compose_center_panel(
         header_raw = ("-" * edge_w) + label + ("-" * max(1, center_w - edge_w - len(label)))
         out.append(f"{_cfg.GREEN_DIM}{fit_text(header_raw, center_w)}{_cfg.RESET}")
 
-        usable = max(1, sec_h - 2)
+        usable = max(1, sec_h - 1)
         used = 0
         for line in lines[:usable]:
             out.append(fit_text(line, center_w))

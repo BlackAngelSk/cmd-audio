@@ -13,6 +13,8 @@ Run it with the bundled launcher (uses the project virtualenv):
 - Audio-synced animated terminal scenes
 - Multiple themes and presets
 - Scene packs and adaptive scene sync
+- A `starfield` array module: parallax stars, warp streaks on the beat and a
+  planet limb (see [Spatial theme](#spatial-theme))
 - Pixel skull in the hacknet array that lips-syncs to timed lyrics
 - Browser live-controls panel (see `live_controls.html`)
 - Frame recording and replay support
@@ -133,8 +135,12 @@ doing nothing.
 --sensitivity FLOAT           Visual intensity multiplier
 --speed-min FLOAT             Minimum visual speed
 --speed-max FLOAT             Maximum visual speed
---theme {matrix,red-alert,ice,amber}
---preset NAME                 Apply visual preset
+--theme NAME                  matrix, red-alert, ice, amber, neon, plasma,
+                              ghost, magma, storm, twilight, spatial
+--preset NAME                 Apply visual preset (cinematic, chaos, minimal,
+                              spatial)
+--modules LIST                Pin the array modules, comma separated
+                              (e.g. starfield,nodes,crypto)
 --lyrics / --no-lyrics        Look up timed lyrics and draw the lyric skull (default on)
 --lyrics-file PATH            Use this .lrc instead of auto-detection
 --scene-sync {adaptive,bpm,hybrid}
@@ -185,6 +191,30 @@ columns wide) where the array panel has room for it; narrower layouts keep the
 array. It is drawn with block glyphs, so it needs a UTF-8 terminal — on any
 other encoding it is skipped rather than rendered as garbage.
 
+## Spatial theme
+
+`--preset spatial` is a deep-space look built for loud, brickwalled electronic
+tracks: a violet/cyan palette, the `starfield` array module (parallax stars,
+warp streaks on the beat, an orbiting body and a planet limb), and the module
+set pinned so the sky stays on screen instead of cycling away.
+
+```bash
+./start.sh --youtube "https://www.youtube.com/watch?v=OWDcn7hl16A" --preset spatial
+```
+
+It is tuned against Aiobahn +81 feat. DEMONDICE — *DEMON'S SHOT*, whose master
+sits between 70% and 100% level for almost the whole track. Sensitivity drops to
+0.85 so the top of the range stays free for beats instead of pinning every frame
+at 100%, and `scene_sync` is `hybrid` because beat detection on a wall of sound
+drifts (it measures 98.9 BPM against a real ~126).
+
+`--modules` pins the four array panels; `w` releases the pin and resumes the
+auto-cycle:
+
+```bash
+./start.sh song.mp3 --modules starfield,nodes,radar-sweep,crypto
+```
+
 ## Live Controls
 
 While running in terminal:
@@ -201,6 +231,7 @@ While running in terminal:
 - `x`: cycle banner size
 - `m`: switch terminal profile
 - `r`: randomize scene
+- `w`: cycle array modules (releases a `--modules` pin)
 - `z`: reset music/session
 - `0`: reset sensitivity/speed defaults
 - `n` / `u`: next/previous track

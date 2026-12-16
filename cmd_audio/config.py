@@ -293,6 +293,16 @@ HASH_TYPES = ["MD5", "SHA1", "SHA256", "bcrypt", "NTLM", "LM", "SHA512",
 # Aurora / particle
 AURORA_COLORS = ["\033[32m", "\033[36m", "\033[34m", "\033[35m", "\033[92m", "\033[96m"]
 
+# Starfield / orbital view. The module owns the geometry, the theme owns the
+# colour: the same field reads as green dust under `matrix` and violet
+# starlight under `spatial`.
+STARFIELD_GLYPHS = ("·", "+", "*", "✦")
+STARFIELD_STREAKS = ("-", "─", "═")  # short, medium, long warp trail
+STARFIELD_SECTORS = [
+    "ORION-7G", "CARINA-3C", "VELA-9A", "CYGNUS-4F",
+    "LYRA-2B", "PERSEUS-8D", "AQUILA-6E", "DRACO-1H",
+]
+
 # Digital glitch
 GLITCH_CORRUPTION_TYPES = [
     "BIT_ROT", "FRAME_DROP", "BUFFER_CORRUPT", "SIGNAL_LOSS",
@@ -548,6 +558,11 @@ THEMES: Dict[str, Tuple[str, str, str]] = {
     "magma": ("\033[91m", "\033[38;5;208m", "\033[2;31m"),
     "storm": ("\033[94m", "\033[36m", "\033[2;34m"),
     "twilight": ("\033[35m", "\033[34m", "\033[2;35m"),
+    # Deep-space palette: pale starlight, violet nebula, slate void. The dark
+    # stop is deliberately a visible indigo rather than near-black -- a
+    # brickwalled master sits at 70-100% level for most of a track, so a theme
+    # whose dark colour disappears reads as one flat slab.
+    "spatial": ("\033[38;5;159m", "\033[38;5;141m", "\033[38;5;60m"),
 }
 
 THEME_STYLES: Dict[str, Dict[str, str]] = {
@@ -631,6 +646,14 @@ THEME_STYLES: Dict[str, Dict[str, str]] = {
         "bar_off": "◇",
         "spark": "★✦✧✦★",
     },
+    "spatial": {
+        "bright": "\033[38;5;159m",
+        "dim": "\033[38;5;141m",
+        "dark": "\033[38;5;60m",
+        "bar_on": "▮",
+        "bar_off": "▯",
+        "spark": "✦✧⋆·★⋆✧",
+    },
 }
 
 # ---------------------------------------------------------------------------
@@ -685,6 +708,22 @@ PRESETS: Dict[str, Dict[str, Any]] = {
         "theme": "amber",
         "scene_sync": "bpm",
     },
+    "spatial": {
+        # Tuned against a loud, brickwalled master: its normalised level floor
+        # sits near 0.70, so sensitivity goes *below* 1.0 to keep the top of the
+        # range in reserve for beats instead of pinning every frame at 100%.
+        # scene_sync is hybrid because beat detection on a wall-of-sound mix
+        # drifts (this track measures 98.9 BPM against a real ~126), and hybrid
+        # still shifts on flux when the BPM grid is wrong.
+        "sensitivity": 0.85,
+        "speed_min": 0.22,
+        "speed_max": 3.2,
+        "terminal_switch_min": 3.5,
+        "terminal_switch_max": 9.0,
+        "theme": "spatial",
+        "scene_sync": "hybrid",
+        "modules": "starfield,radar-sweep,nodes,crypto",
+    },
 }
 
 # ---------------------------------------------------------------------------
@@ -728,6 +767,28 @@ SCENE_PACKS: Dict[str, Dict[str, Any]] = {
             "ports": 0.95,
             "crypto": 1.2,
             "admin": 1.0,
+        },
+    },
+    "spatial": {
+        "scene_sync": "hybrid",
+        "quality_mode": "auto",
+        "ui_style": "full",
+        "module_weights": {
+            "nodes": 1.0,
+            "files": 0.7,
+            "firewall": 0.8,
+            "ports": 0.9,
+            "crypto": 1.0,
+            "admin": 0.8,
+            "processes": 0.7,
+            "traffic": 0.9,
+            "syslog": 0.7,
+            "filesystem": 0.7,
+            "ssh-brute": 0.8,
+            "dns": 0.9,
+            "db-dump": 0.7,
+            "memory": 0.8,
+            "starfield": 1.15,
         },
     },
 }

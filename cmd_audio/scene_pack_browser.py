@@ -17,11 +17,16 @@ def ensure_scene_pack_dir() -> None:
 
 
 def list_scene_packs() -> List[str]:
+    """List the built-in packs plus any user packs in the config directory."""
+    from cmd_audio.config import SCENE_PACKS
+
     ensure_scene_pack_dir()
+    names = set(SCENE_PACKS)
     try:
-        return [f[:-5] for f in os.listdir(SCENE_PACK_DIR) if f.endswith(".json")]
+        names.update(f[:-5] for f in os.listdir(SCENE_PACK_DIR) if f.endswith(".json"))
     except FileNotFoundError:
-        return []
+        pass
+    return sorted(names)
 
 
 def load_scene_pack(name: str) -> Dict:
